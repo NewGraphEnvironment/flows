@@ -58,7 +58,7 @@ jobs:
     env:
       GITHUB_PAT: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # pkgdown renders EVERY root-level .md except a hardcoded allowlist (README,
       # LICENSE, NEWS and two GitHub templates), and there is no config option to
@@ -69,13 +69,13 @@ jobs:
       - name: Keep internal notes out of the published site
         run: rm -f CLAUDE.md
 
-      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
 
-      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
           use-public-rspm: true
 
-      - uses: r-lib/actions/setup-r-dependencies@v2
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
           extra-packages: any::pkgdown, local::., ${{ inputs.extra-packages }}
           needs: website
@@ -135,7 +135,7 @@ jobs:
 
       - name: Deploy to GitHub pages
         if: inputs.deploy && github.event_name != 'pull_request'
-        uses: JamesIves/github-pages-deploy-action@v4.8.0
+        uses: JamesIves/github-pages-deploy-action@d92aa235d04922e8f08b40ce78cc5442fcfbfa2f # v4.8.0
         with:
           # `clean: true` makes the site equal what the build produced. `clean: false` never
           # deletes, so a page removed from the build would stay published.
