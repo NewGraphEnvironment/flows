@@ -17,9 +17,16 @@
 #         contents: write
 #       uses: NewGraphEnvironment/flows/.github/workflows/r-pkgdown.yaml@v1
 #
-# The job inherits the caller job's token permissions, so the caller grants
-# `contents: write` for the deploy. A package with steps the inputs cannot express keeps its
-# own workflow and says why in a comment.
+# Two jobs. `build` holds `contents: read`: it installs the packages, builds the site, checks
+# its pages and hands the site on as an artifact. `deploy` holds `contents: write`, runs no R,
+# and publishes exactly the artifact. The caller grants `contents: write` for the deploy; a
+# caller that grants less fails when the run starts, on every event, not at the deploy step.
+#
+# The site is published on a release, and on a push or a manual run whose ref is the
+# repository's default branch. Every other run builds and checks only.
+#
+# A package with steps the inputs cannot express keeps its own workflow and says why in a
+# comment.
 # Derived from https://github.com/r-lib/actions/tree/v2/examples
 
 name: r-pkgdown
@@ -32,7 +39,7 @@ on:
         type: string
         default: ubuntu-24.04
       timeout-minutes:
-        description: A stalled apt mirror or a package compiling from source otherwise holds the job for 6 h.
+        description: For the build job. A stalled apt mirror or a package compiling from source otherwise holds it for 6 h.
         type: number
         default: 90
       allowed-pages:
@@ -40,7 +47,7 @@ on:
         type: string
         default: 404 authors index LICENSE LICENSE-text
       deploy:
-        description: Deploy to gh-pages on a non-pull-request event. False builds and checks only.
+        description: Deploy to gh-pages on a release, or on a push or manual run of the default branch. False builds and checks only.
         type: boolean
         default: true
       extra-packages:
@@ -48,13 +55,19 @@ on:
         type: string
         default: ''
 
+# One queue for the runs that can publish: a release, and any run of the default branch. Every
+# other run has a group of its own, so it cannot cancel one of those while it waits. Held here,
+# for both jobs together: with a group on each job, one run's waiting deploy would cancel a newer
+# run's waiting build.
+concurrency:
+  group: pkgdown-${{ github.repository }}-${{ github.event_name == 'release' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.run_id }}
+
 jobs:
-  pkgdown:
+  build:
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # Only restrict concurrency for non-PR jobs
-    concurrency:
-      group: pkgdown-${{ github.repository }}-${{ github.event_name != 'pull_request' || github.run_id }}
+    permissions:
+      contents: read
     env:
       GITHUB_PAT: ${{ github.token }}
     steps:
@@ -133,8 +146,49 @@ jobs:
           fi
           echo "Root pages are all declared."
 
-      - name: Deploy to GitHub pages
+      # Every run the deploy job accepts is among these; that job decides which it publishes.
+      - name: Hand the site to the deploy job
         if: inputs.deploy && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkgdown-site
+          path: docs
+          # docs/.nojekyll is a hidden file, and the upload leaves those out by default
+          include-hidden-files: true
+          if-no-files-found: error
+          # a re-run of all jobs replaces the first attempt's site
+          overwrite: true
+          retention-days: 1
+
+  deploy:
+    needs: build
+    # Decided from the event alone, never from an output of the build job, which runs the
+    # packages' and the branch's code.
+    if: >-
+      inputs.deploy && (github.event_name == 'release' ||
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The deploy action works inside a checkout and is given the job's token by its own input.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      # A repository that tracks a docs folder would otherwise publish its old pages beside the
+      # new ones, past the check on unexpected pages.
+      - name: Clear docs, so the site is exactly what the build made
+        run: rm -rf docs
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pkgdown-site
+          path: docs
+
+      - name: Deploy to GitHub pages
         uses: JamesIves/github-pages-deploy-action@d92aa235d04922e8f08b40ce78cc5442fcfbfa2f # v4.8.0
         with:
           # `clean: true` makes the site equal what the build produced. `clean: false` never

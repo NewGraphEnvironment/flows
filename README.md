@@ -7,8 +7,8 @@ instead of in every repository.
 | workflow | does | inputs (default) |
 |---|---|---|
 | `r-cmd-check.yaml` | `R CMD check`, then prints every skipped-test block | `runs-on` (`ubuntu-24.04`), `timeout-minutes` (45), `error-on` (`'"warning"'`), `extra-packages`, `build-args` (`c("--no-manual")`) |
-| `r-pkgdown.yaml` | builds the pkgdown site without `CLAUDE.md`, fails on an undeclared root page, deploys to `gh-pages` | `runs-on`, `timeout-minutes` (90), `allowed-pages` (`404 authors index LICENSE LICENSE-text`), `deploy` (`true`), `extra-packages` |
-| `r-citation-cff.yaml` | regenerates `CITATION.cff` from `DESCRIPTION` and pushes it to `main`, queued and regenerated on a fresh `main` at each attempt so a release's quick pushes do not leave it stale | `runs-on`, `timeout-minutes` (15) |
+| `r-pkgdown.yaml` | builds the pkgdown site without `CLAUDE.md`, fails on an undeclared root page (a job that can only read), then deploys to `gh-pages` (a job that can write and runs no R) on a release, or on a push or manual run of the default branch | `runs-on`, `timeout-minutes` (90), `allowed-pages` (`404 authors index LICENSE LICENSE-text`), `deploy` (`true`), `extra-packages` |
+| `r-citation-cff.yaml` | builds `CITATION.cff` from `DESCRIPTION` (a job that can only read), then pushes it to `main` (a job that can write and runs no R), queued, and only beside the `DESCRIPTION` it was built from, so a release's quick pushes do not leave it stale | `runs-on`, `timeout-minutes` (15) |
 
 ## Calling one
 
@@ -41,9 +41,13 @@ jobs:
 ```
 
 The called job runs with the caller job's token, so the caller grants what the job needs:
-`contents: write` for a pkgdown deploy and for the citation push. The pkgdown job inherits
-it, so a caller that forgets it fails only at the deploy step on `main`. A caller job sets no
-`concurrency` of its own: the called job's group is keyed on the repository already.
+`contents: write` for a pkgdown deploy and for the citation push. In both, the job that
+installs packages asks for `contents: read` alone and a second job writes. A caller that grants
+less than `contents: write` fails when the run starts, on every event. A caller sets no
+`concurrency` of its own: the called workflow's group is keyed on the repository already.
+
+A manual run of the pkgdown workflow on any branch but the default one builds and checks the
+site and publishes nothing.
 
 A package that needs what the inputs cannot express (a matrix, an extra check step) keeps
 its own workflow and says why in a comment beside the difference.
